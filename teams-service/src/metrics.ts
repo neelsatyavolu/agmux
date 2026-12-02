@@ -122,6 +122,33 @@ const ACCOUNT_PROVIDERS = new Set(["claude", "codex"]);
 const IDENTITY_HASH_RE = /^[0-9a-f]{64}$/;
 const MAX_LABEL = 120;
 
+// Desktops re-send their whole 90-day snapshot every two minutes. Rewriting
+// identical rows each time cost millions of billed D1 row writes a day, so an
+// upsert only writes a row whose counters changed, or whose updated_at is older
+// than REFRESH_HOURS (to keep it alive for pruneStale). Prune then removes only
+// rows untouched for PRUNE_GRACE_HOURS, which must exceed REFRESH_HOURS.
+const REFRESH_HOURS = 3;
+const PRUNE_GRACE_HOURS = 6;
+const PRUNE_GRACE_MS = PRUNE_GRACE_HOURS * 3_600_000;
+
+/** WHERE clause for ON CONFLICT DO UPDATE: write only if a value changed or the row is due a refresh. */
+const changedOrDue = (table: string, cols: readonly string[]): string =>
+  `WHERE (${cols.map((c) => `${table}.${c}`).join(", ")}) IS NOT (${cols.map((c) => `excluded.${c}`).join(", ")})
+        OR ${table}.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ', excluded.updated_at, '-${REFRESH_HOURS} hours')`;
+
+const METRIC_COLS = [
+  "tokens_in", "tokens_out", "tokens_cache_read", "tokens_cache_write", "tokens_reasoning",
+  "cost_usd", "cost_incomplete", "active_ms", "after_hours_ms", "weekend_ms", "sessions",
+  "sessions_started", "turns", "tool_calls", "peak_concurrent", "tool_bash", "tool_edit",
+  "tool_read", "tool_search", "tool_web", "tool_agent", "tool_mcp", "tool_other", "tool_errors",
+  "tools_measured", "files_changed", "lines_added", "lines_removed", "approval_requests",
+  "approval_wait_ms", "local_hour", "local_dow",
+] as const;
+const ACCOUNT_METRIC_COLS = [
+  "tokens_in", "tokens_out", "tokens_cache_read", "tokens_cache_write", "tokens_reasoning",
+  "cost_usd", "cost_incomplete", "active_ms", "turns",
+] as const;
+
 const int = (v: unknown): number => {
   const n = Math.trunc(Number(v ?? 0));
   return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -179,7 +206,9 @@ export function validatePrunePayload(body: unknown): PrunePayload {
  * so Codex-app / Claude-CLI leftovers disappear instead of lingering until
  * retention.
  *
- * Cutoff is the *start* of this sync — never `now()` at prune time. Upload
+ * Cutoff is PRUNE_GRACE_HOURS before the *start* of this sync — never `now()`
+ * at prune time. Unchanged rows are refreshed only every REFRESH_HOURS, so a
+ * key that leaves the snapshot disappears within about PRUNE_GRACE_HOURS. Upload
  * stamps `updated_at` during apply, then this endpoint runs seconds later;
  * using prune-time `now` deleted the just-uploaded rows and zeroed dashboards.
  */
@@ -204,7 +233,7 @@ export async function pruneStale(
   const memberships = await listActiveMemberships(env, userId);
   const { skipped } = await filterUploadTeamIds(env, memberships.map((m) => m.team_id));
   const kept = skipped.filter((t) => t.reason === "billing").map((t) => t.id);
-  const cutoff = new Date(Math.min(...candidates)).toISOString();
+  const cutoff = new Date(Math.min(...candidates) - PRUNE_GRACE_MS).toISOString();
   const stale = (table: string) =>
     env.DB.prepare(
       `DELETE FROM ${table}
@@ -362,7 +391,8 @@ export async function applyUpload(
        approval_wait_ms = excluded.approval_wait_ms,
        local_hour = excluded.local_hour,
        local_dow = excluded.local_dow,
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at
+     ${changedOrDue("metric_hourly", METRIC_COLS)}`,
   );
 
   let latestHour = "";
@@ -435,7 +465,8 @@ export async function applyUpload(
          cost_incomplete = excluded.cost_incomplete,
          active_ms = excluded.active_ms,
          turns = excluded.turns,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at
+       ${changedOrDue("metric_account_hourly", ACCOUNT_METRIC_COLS)}`,
     );
     for (const teamId of teams) {
       for (const b of accountBuckets) {

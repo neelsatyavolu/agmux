@@ -296,7 +296,7 @@ describe("pruneStale", () => {
 
   it("conserves tokens and cost across chunks despite an ahead desktop clock and a retry", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-09-08T10:00:00.000Z"));
+    vi.setSystemTime(new Date("2026-09-08T03:00:00.000Z"));
     const env = makeEnv();
     await seedUser(env, "emp1");
     await seedUser(env, "owner1");
@@ -409,6 +409,69 @@ describe("pruneStale", () => {
     vi.setSystemTime(new Date("2026-09-12T10:00:05.000Z"));
     await pruneStale(env, "emp1", "dev1", { sinceHour: "2026-06-14T00", notBefore: next.acceptedAt });
     expect(await rows(env)).toHaveLength(0);
+  });
+
+  it("does not rewrite an unchanged row until it is due a refresh", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-08T10:00:00.000Z"));
+    const env = makeEnv();
+    await seedUser(env, "emp1");
+    await seedUser(env, "owner1");
+    await seedTeam(env, "tm1", "owner1");
+    await addMember(env, "tm1", "emp1", "employee");
+    const stamp = async () =>
+      (await env.DB.prepare("SELECT updated_at, tokens_in FROM metric_hourly").first<{ updated_at: string; tokens_in: number }>())!;
+
+    await applyUpload(env, "emp1", "dev1", payload("a", [bucket({ tokensIn: 10 })]));
+    vi.setSystemTime(new Date("2026-09-08T10:02:00.000Z"));
+    await applyUpload(env, "emp1", "dev1", payload("b", [bucket({ tokensIn: 10 })]));
+    expect((await stamp()).updated_at).toBe("2026-09-08T10:00:00.000Z");
+
+    vi.setSystemTime(new Date("2026-09-08T10:04:00.000Z"));
+    await applyUpload(env, "emp1", "dev1", payload("c", [bucket({ tokensIn: 11 })]));
+    expect(await stamp()).toEqual({ updated_at: "2026-09-08T10:04:00.000Z", tokens_in: 11 });
+
+    vi.setSystemTime(new Date("2026-09-08T13:05:00.000Z"));
+    await applyUpload(env, "emp1", "dev1", payload("d", [bucket({ tokensIn: 11 })]));
+    expect((await stamp()).updated_at).toBe("2026-09-08T13:05:00.000Z");
+  });
+
+  it("keeps unchanged rows of the current snapshot through prune", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-08T10:00:00.000Z"));
+    const env = makeEnv();
+    await seedUser(env, "emp1");
+    await seedUser(env, "owner1");
+    await seedTeam(env, "tm1", "owner1");
+    await addMember(env, "tm1", "emp1", "employee");
+    await applyUpload(env, "emp1", "dev1", payload("a", [bucket({ hourUtc: "2026-09-08T09" })]));
+    // Each later snapshot repeats the row unchanged, so it is not rewritten.
+    for (const [i, t] of ["2026-09-08T12:59:00.000Z", "2026-09-08T15:58:00.000Z"].entries()) {
+      vi.setSystemTime(new Date(t));
+      const up = await applyUpload(env, "emp1", "dev1", payload(`s${i}`, [bucket({ hourUtc: "2026-09-08T09" })]));
+      await pruneStale(env, "emp1", "dev1", { sinceHour: "2026-06-14T00", notBefore: up.acceptedAt });
+      expect(await rows(env)).toHaveLength(1);
+    }
+  });
+
+  it("prunes a key that left the snapshot once the grace period passes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-08T10:00:00.000Z"));
+    const env = makeEnv();
+    await seedUser(env, "emp1");
+    await seedUser(env, "owner1");
+    await seedTeam(env, "tm1", "owner1");
+    await addMember(env, "tm1", "emp1", "employee");
+    await applyUpload(env, "emp1", "dev1", payload("a", [bucket({ model: "gone" })]));
+    vi.setSystemTime(new Date("2026-09-08T10:02:00.000Z"));
+    let up = await applyUpload(env, "emp1", "dev1", payload("b", [bucket({ model: "kept" })]));
+    await pruneStale(env, "emp1", "dev1", { sinceHour: "2026-06-14T00", notBefore: up.acceptedAt });
+    expect(await rows(env)).toHaveLength(2);
+    vi.setSystemTime(new Date("2026-09-08T16:05:00.000Z"));
+    up = await applyUpload(env, "emp1", "dev1", payload("c", [bucket({ model: "kept" })]));
+    await pruneStale(env, "emp1", "dev1", { sinceHour: "2026-06-14T00", notBefore: up.acceptedAt });
+    const models = await env.DB.prepare("SELECT model FROM metric_hourly").all<{ model: string }>();
+    expect(models.results?.map((r) => r.model)).toEqual(["kept"]);
   });
 
   it("does nothing when this device has never uploaded", async () => {
