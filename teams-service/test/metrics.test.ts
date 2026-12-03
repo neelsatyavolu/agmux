@@ -436,6 +436,25 @@ describe("pruneStale", () => {
     expect((await stamp()).updated_at).toBe("2026-09-08T13:05:00.000Z");
   });
 
+  it("ignores float noise in cost and a flipped local hour", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-08T10:00:00.000Z"));
+    const env = makeEnv();
+    await seedUser(env, "emp1");
+    await seedUser(env, "owner1");
+    await seedTeam(env, "tm1", "owner1");
+    await addMember(env, "tm1", "emp1", "employee");
+    const stamp = async () =>
+      (await env.DB.prepare("SELECT updated_at, cost_usd FROM metric_hourly").first<{ updated_at: string; cost_usd: number }>())!;
+    await applyUpload(env, "emp1", "dev1", payload("a", [bucket({ costUsd: 17.963459800000006, localHour: 13 })]));
+    vi.setSystemTime(new Date("2026-09-08T10:02:00.000Z"));
+    await applyUpload(env, "emp1", "dev1", payload("b", [bucket({ costUsd: 17.963459800000003, localHour: 12 })]));
+    expect((await stamp()).updated_at).toBe("2026-09-08T10:00:00.000Z");
+    vi.setSystemTime(new Date("2026-09-08T10:04:00.000Z"));
+    await applyUpload(env, "emp1", "dev1", payload("c", [bucket({ costUsd: 18.5 })]));
+    expect(await stamp()).toEqual({ updated_at: "2026-09-08T10:04:00.000Z", cost_usd: 18.5 });
+  });
+
   it("keeps unchanged rows of the current snapshot through prune", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-08T10:00:00.000Z"));

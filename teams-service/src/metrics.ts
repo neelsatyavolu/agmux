@@ -131,22 +131,30 @@ const REFRESH_HOURS = 3;
 const PRUNE_GRACE_HOURS = 6;
 const PRUNE_GRACE_MS = PRUNE_GRACE_HOURS * 3_600_000;
 
-/** WHERE clause for ON CONFLICT DO UPDATE: write only if a value changed or the row is due a refresh. */
+/**
+ * WHERE clause for ON CONFLICT DO UPDATE: write only if a counter changed or the row is due a
+ * refresh. Desktops sum cost in a varying order, so cost differs by float noise between
+ * identical snapshots: changes under COST_EPSILON don't count. local_hour / local_dow come from
+ * whichever event opened the bucket (it varies with half-hour time zones), so they are written
+ * along with any real change but never trigger one.
+ */
+const COST_EPSILON = 1e-6;
 const changedOrDue = (table: string, cols: readonly string[]): string =>
   `WHERE (${cols.map((c) => `${table}.${c}`).join(", ")}) IS NOT (${cols.map((c) => `excluded.${c}`).join(", ")})
+        OR ABS(${table}.cost_usd - excluded.cost_usd) > ${COST_EPSILON}
         OR ${table}.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ', excluded.updated_at, '-${REFRESH_HOURS} hours')`;
 
 const METRIC_COLS = [
   "tokens_in", "tokens_out", "tokens_cache_read", "tokens_cache_write", "tokens_reasoning",
-  "cost_usd", "cost_incomplete", "active_ms", "after_hours_ms", "weekend_ms", "sessions",
+  "cost_incomplete", "active_ms", "after_hours_ms", "weekend_ms", "sessions",
   "sessions_started", "turns", "tool_calls", "peak_concurrent", "tool_bash", "tool_edit",
   "tool_read", "tool_search", "tool_web", "tool_agent", "tool_mcp", "tool_other", "tool_errors",
   "tools_measured", "files_changed", "lines_added", "lines_removed", "approval_requests",
-  "approval_wait_ms", "local_hour", "local_dow",
+  "approval_wait_ms",
 ] as const;
 const ACCOUNT_METRIC_COLS = [
   "tokens_in", "tokens_out", "tokens_cache_read", "tokens_cache_write", "tokens_reasoning",
-  "cost_usd", "cost_incomplete", "active_ms", "turns",
+  "cost_incomplete", "active_ms", "turns",
 ] as const;
 
 const int = (v: unknown): number => {
