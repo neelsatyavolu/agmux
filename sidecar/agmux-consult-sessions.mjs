@@ -7,6 +7,9 @@
  * them, so these call the room socket instead:
  *   sessions.list {callerThreadId?, callerPid, cwd, projectId?}
  *   sessions.send {..., to, text}
+ * agterm also lists the user's other computers' tabs (rows with remote: true, see agterm's
+ * docs/my-machines.md); those are asked through the app, which relays to that computer:
+ *   machine.ask {..., session_id, question, effort?} → {answer, machine, agent, durationMs}
  */
 
 import { AdvisorError } from "consult-mcp/dist/types.js";
@@ -14,6 +17,8 @@ import { AdvisorError } from "consult-mcp/dist/types.js";
 // Building the list scans provider history on the Mac; allow more than the
 // room client's 10s default.
 const LIST_TIMEOUT_MS = 30_000;
+/** The other computer has 20 minutes to answer a claimed ask; wait a little longer. */
+const REMOTE_ASK_TIMEOUT_MS = 21 * 60_000;
 
 /** Who this server speaks for, as far as its own process can tell. */
 export function callerParams(env = process.env, ppid = process.ppid, cwd = process.cwd()) {
@@ -32,7 +37,7 @@ export function callerParams(env = process.env, ppid = process.ppid, cwd = proce
 /** What list_sessions shows: drops the fork details agents don't need. */
 export function toView(row) {
   const { fork, ...rest } = row;
-  return { ...rest, can_ask: Boolean(fork) };
+  return { ...rest, can_ask: row.remote ? row.can_ask === true : Boolean(fork) };
 }
 
 const FORKABLE = "Claude, Codex and Grok";
@@ -57,6 +62,7 @@ export function createAgmuxSessions({ request, caller, askFork }) {
 
   async function ask(sessionId, question, effort, signal) {
     const row = await find(sessionId);
+    if (row.remote) return askRemote(row, question, effort);
     if (!row.fork) {
       throw new AdvisorError(
         `consult can only copy ${FORKABLE} sessions, and ${sessionId} is a ${row.agent} session. Use send_message to ask it directly.`,
@@ -65,6 +71,20 @@ export function createAgmuxSessions({ request, caller, askFork }) {
     const target = { agent: row.fork.agent, sessionId: row.fork.session_id, cwd: row.fork.cwd };
     const result = await askFork(target, question, effort, signal);
     return { ...result, cwd: target.cwd, source: row.session_id };
+  }
+
+  /** A tab on another computer: that computer makes the read-only copy and sends back only the answer. */
+  async function askRemote(row, question, effort) {
+    if (row.can_ask !== true) {
+      throw new AdvisorError(`${row.session_id} is a ${row.agent} session on ${row.machine}, which can't be copied. Use send_message instead.`);
+    }
+    try {
+      const result = await request("machine.ask", { ...caller, session_id: row.session_id, question, ...(effort ? { effort } : {}) },
+        { timeoutMs: REMOTE_ASK_TIMEOUT_MS });
+      return { ...result, remote: true, machine: result?.machine ?? row.machine, source: row.session_id };
+    } catch (err) {
+      throw new AdvisorError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async function send(sessionId, message) {

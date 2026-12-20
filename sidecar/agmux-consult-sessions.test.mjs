@@ -115,3 +115,46 @@ test("assertNotLive lets calls through when the app is unreachable", async () =>
   });
   await sessions.assertNotLive("anything");
 });
+
+const REMOTE = {
+  session_id: "mm-0123456789abcdef0123",
+  agent: "codex",
+  title: "Windows build",
+  cwd: "agterm",
+  status: "idle",
+  machine: "INTELGAMER",
+  remote: true,
+  can_ask: true,
+};
+
+test("a tab on another computer is asked through the app, not forked here", async () => {
+  const calls = [];
+  const request = async (method, params, options) => {
+    calls.push({ method, params, options });
+    if (method === "machine.ask") return { answer: "on main", machine: "INTELGAMER", agent: "codex", durationMs: 1200 };
+    return { sessions: [...ROWS, REMOTE] };
+  };
+  const sessions = createAgmuxSessions({
+    request,
+    caller: { callerPid: 1, cwd: "/repo" },
+    askFork: async () => assert.fail("a remote tab must not be forked locally"),
+  });
+  assert.equal(toView(REMOTE).can_ask, true);
+  assert.equal(toView({ ...REMOTE, can_ask: false }).can_ask, false);
+  const result = await sessions.ask(REMOTE.session_id, "Which branch?", "low");
+  assert.equal(result.answer, "on main");
+  assert.equal(result.remote, true);
+  assert.equal(result.machine, "INTELGAMER");
+  const ask = calls.find((c) => c.method === "machine.ask");
+  assert.deepEqual(ask.params, { callerPid: 1, cwd: "/repo", session_id: REMOTE.session_id, question: "Which branch?", effort: "low" });
+  assert.ok(ask.options.timeoutMs > 20 * 60_000);
+});
+
+test("a remote tab that can't be copied says to message it", async () => {
+  const sessions = createAgmuxSessions({
+    request: async () => ({ sessions: [{ ...REMOTE, can_ask: false }] }),
+    caller: { callerPid: 1, cwd: "/repo" },
+    askFork: async () => assert.fail(),
+  });
+  await assert.rejects(sessions.ask(REMOTE.session_id, "q"), /INTELGAMER.*send_message/);
+});

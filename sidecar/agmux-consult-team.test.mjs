@@ -50,6 +50,9 @@ test("an answer names the teammate and agent but no local path", async () => {
 
 test("the answer mode checks its request", () => {
   assert.throws(() => parseAnswerRequest("nope"), /JSON/);
+  // A Windows tab's folder.
+  assert.equal(parseAnswerRequest(JSON.stringify({ agent: "codex", sessionId: "s-1", cwd: "C:\\Users\\n\\src", question: "q" })).target.cwd, "C:\\Users\\n\\src");
+  assert.throws(() => parseAnswerRequest(JSON.stringify({ agent: "codex", sessionId: "s-1", cwd: "src", question: "q" })), /absolute/);
   assert.throws(() => parseAnswerRequest(JSON.stringify({ agent: "claude", sessionId: "../a", cwd: "/x", question: "q" })), /sessionId/);
   assert.throws(() => parseAnswerRequest(JSON.stringify({ agent: "claude", sessionId: "a", cwd: "x", question: "q" })), /cwd/);
   assert.throws(() => parseAnswerRequest(JSON.stringify({ agent: "cursor", sessionId: "a", cwd: "/x", question: "q" })), /agent/);

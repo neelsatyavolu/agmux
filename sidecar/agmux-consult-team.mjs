@@ -141,7 +141,8 @@ export function parseAnswerRequest(raw) {
   const { agent, sessionId, cwd, question, effort } = value ?? {};
   if (!["claude", "codex", "grok"].includes(agent)) throw new Error("agent must be claude, codex or grok");
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(sessionId)) throw new Error("sessionId is invalid");
-  if (typeof cwd !== "string" || !cwd.startsWith("/")) throw new Error("cwd must be an absolute path");
+  // A Windows tab's folder is a drive path (C:\\…); a Mac's or WSL's starts with /.
+  if (typeof cwd !== "string" || !(cwd.startsWith("/") || /^[A-Za-z]:[\\/]/.test(cwd))) throw new Error("cwd must be an absolute path");
   if (typeof question !== "string" || !question.trim()) throw new Error("question is empty");
   return { target: { agent, sessionId, cwd }, question, effort: ["low", "medium", "high"].includes(effort) ? effort : undefined };
 }
