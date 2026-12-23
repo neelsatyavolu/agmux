@@ -51,7 +51,7 @@ export function roomRequest(method, params, options = {}) {
       finish(
         reject,
         unreachable
-          ? new Error(options.socketPath ? "agterm isn't answering; it may have quit" : "room RPC unavailable — is the agmux desktop app running?")
+          ? new Error("room RPC unavailable — is the agmux desktop app running?")
           : new Error(`room RPC connection failed: ${e?.message || e}`),
       );
     });

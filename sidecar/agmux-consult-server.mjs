@@ -208,7 +208,7 @@ export async function createAgmuxServer({ shutdown, caller = callerParams(), nam
   // Started by agterm: its app lists and messages this Mac's agent tabs (and serves the board and
   // team tools) over its own socket, the same calls agmux's room socket answers.
   const teamSocket = teamSocketPath();
-  const appRequest = teamSocket ? (method, params, options = {}) => roomRequest(method, params, { ...options, socketPath: teamSocket }) : roomRequest;
+  const appRequest = teamSocket ? agtermRequest(teamSocket) : roomRequest;
   const sessions = createAgmuxSessions({
     request: appRequest,
     caller,
@@ -247,6 +247,18 @@ export async function createAgmuxServer({ shutdown, caller = callerParams(), nam
     if (!name) appendInstructions(server, coordinationInstructions({ teamSessions: Boolean(status?.teamSessions) }));
   }
   return { server, sessions };
+}
+
+/** Calls on agterm's socket, with an error that names agterm when it can't be reached. */
+export function agtermRequest(socketPath) {
+  return async (method, params, options = {}) => {
+    try {
+      return await roomRequest(method, params, { ...options, socketPath });
+    } catch (err) {
+      const message = errorMessage(err);
+      throw new Error(message.startsWith("room RPC unavailable") ? "agterm isn't answering; it may have quit" : message.replace(/^room RPC/, "agterm"));
+    }
+  };
 }
 
 /** consult names its own server; the MCP SDK reads these at initialize. */

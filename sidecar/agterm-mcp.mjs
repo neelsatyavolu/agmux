@@ -13,10 +13,9 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { withProgress } from "consult-mcp/dist/progress.js";
-import { answerTeamAsk, createAgmuxServer, errorMessage, PROGRESS_INTERVAL_MS, serveStdio } from "./agmux-consult-server.mjs";
+import { agtermRequest, answerTeamAsk, createAgmuxServer, errorMessage, PROGRESS_INTERVAL_MS, serveStdio } from "./agmux-consult-server.mjs";
 import { callerParams } from "./agmux-consult-sessions.mjs";
 import { teamSocketPath } from "./agmux-consult-team.mjs";
-import { roomRequest } from "./agmux-room-client.mjs";
 import { memoryConfigured, registerMemoryTools } from "./agterm-memory-tools.mjs";
 import { registerComputerTools, registerTabTools, registerWaitTool } from "./agterm-tabs.mjs";
 
@@ -46,9 +45,9 @@ async function main() {
   delete env.AGTERM_TAB_ID;
 
   const socketPath = teamSocketPath();
-  const request = (method, params, options = {}) => roomRequest(method, params, { ...options, ...(socketPath ? { socketPath } : {}) });
+  const request = socketPath ? agtermRequest(socketPath) : null;
   // An app too old or too slow to answer gets every tool; the calls themselves then say what's wrong.
-  const status = socketPath ? await request("app.status", caller, { timeoutMs: 3_000 }).catch(() => null) : null;
+  const status = request ? await request("app.status", caller, { timeoutMs: 3_000 }).catch(() => null) : null;
   const features = new Set(status?.features ?? ALL_FEATURES);
 
   let server;
@@ -60,7 +59,7 @@ async function main() {
     registerWaitTool(server, { list: made.sessions.list, withProgress, progressIntervalMs: PROGRESS_INTERVAL_MS });
   }
   if (hasMemory) registerMemoryTools(server, { sessionId });
-  if (socketPath) registerTabTools(server, { request, caller, has: (feature) => features.has(feature) });
+  if (request) registerTabTools(server, { request, caller, has: (feature) => features.has(feature) });
   if (env.AGTERM_COMPUTERS === "1") registerComputerTools(server, { shutdown, withProgress, progressIntervalMs: PROGRESS_INTERVAL_MS });
   await serveStdio(server, shutdown);
 }
