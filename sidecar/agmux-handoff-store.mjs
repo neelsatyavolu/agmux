@@ -12,10 +12,8 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
-  renameSync,
   rmSync,
   lstatSync,
-  symlinkSync,
   unlinkSync,
   statSync,
   writeFileSync,
@@ -23,6 +21,7 @@ import {
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
+import { publishLock, renameWhenFree } from "./agmux-lock-files.mjs";
 
 export const MAX_SESSIONS = 40;
 export const MAX_STORE_BYTES = 8 * 1024 * 1024;
@@ -83,7 +82,7 @@ function atomicWrite(path, content) {
   const tmp = `${path}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
   try {
     writeFileSync(tmp, content, "utf8");
-    renameSync(tmp, path);
+    renameWhenFree(tmp, path);
   } finally {
     rmSync(tmp, { force: true });
   }
@@ -208,7 +207,7 @@ function publishOwnedPath(path, token, onRenamedForReleaseForTest) {
     if (readLockOwner(targetPath)?.token !== token) {
       const error = new Error("lock owner target changed during initialization"); error.code = "EEXIST"; throw error;
     }
-    symlinkSync(targetName, path, "dir");
+    publishLock(targetName, path);
     const lock = { lockPath: path, token, onRenamedForReleaseForTest };
     if (!lockIsOwned(lock)) {
       const error = new Error("lock ownership changed during publication"); error.code = "EEXIST"; throw error;
@@ -317,7 +316,7 @@ function reclaimAbandonedGuard(guardPath, options) {
   }
   const quarantinePath = `${guardPath}.quarantine-${process.pid}-${randomUUID()}`;
   try {
-    renameSync(guardPath, quarantinePath);
+    renameWhenFree(guardPath, quarantinePath);
   } catch {
     releaseStoreLock(recovery);
     return false;
@@ -370,7 +369,7 @@ function reclaimAbandonedRecoveryClaim(guardPath, parentToken, options) {
     `recovery.quarantine-${process.pid}-${randomUUID()}`,
   );
   try {
-    renameSync(recoveryPath, quarantinePath);
+    renameWhenFree(recoveryPath, quarantinePath);
   } catch {
     return false;
   }
@@ -392,7 +391,7 @@ function reclaimAbandonedLock(lockPath, options) {
 
   const quarantinePath = `${lockPath}.quarantine-${process.pid}-${randomUUID()}`;
   try {
-    renameSync(lockPath, quarantinePath);
+    renameWhenFree(lockPath, quarantinePath);
   } catch {
     return false;
   }
@@ -427,7 +426,7 @@ function cleanupAbandonedQuarantines(lockPath, options) {
     if (!ownerIsExpiredAndDead(owner, options)) continue;
     const cleanupPath = `${path}.cleanup-${process.pid}-${randomUUID()}`;
     try {
-      renameSync(path, cleanupPath);
+      renameWhenFree(path, cleanupPath);
     } catch {
       continue;
     }
@@ -447,15 +446,15 @@ function restoreQuarantinedLock(quarantinePath, lockPath) {
   try {
     const symlinkTarget = safeOwnedTarget(quarantinePath, lockPath);
     if (symlinkTarget) {
-      symlinkSync(basename(symlinkTarget), lockPath, "dir");
+      publishLock(basename(symlinkTarget), lockPath);
       if (readLockOwner(lockPath)?.token === owner.token) unlinkSync(quarantinePath);
       return;
     }
     const targetName = `${basename(lockPath)}.owner-${process.pid}-${owner.token}`;
     const targetPath = join(dirname(lockPath), targetName);
-    renameSync(quarantinePath, targetPath);
-    try { symlinkSync(targetName, lockPath, "dir"); }
-    catch (error) { try { renameSync(targetPath, quarantinePath); } catch {} throw error; }
+    renameWhenFree(quarantinePath, targetPath);
+    try { publishLock(targetName, lockPath); }
+    catch (error) { try { renameWhenFree(targetPath, quarantinePath); } catch {} throw error; }
   } catch (error) {
     if (error?.code === "ENOENT") return;
     if (!LOCK_CONTENTION_CODES.has(error?.code)) throw error;
@@ -487,7 +486,7 @@ function cleanupAbandonedOwnerTargets(rolePath, options) {
     const owner = readLockOwner(path);
     if (!ownerIsExpiredAndDead(owner, options) || !entry.name.endsWith(`-${owner.token}`)) continue;
     const cleanup = `${path}.cleanup-${process.pid}-${randomUUID()}`;
-    try { renameSync(path, cleanup); } catch { continue; }
+    try { renameWhenFree(path, cleanup); } catch { continue; }
     if (readLockOwner(cleanup)?.token === owner.token) rmSync(cleanup, { recursive: true, force: true });
     else restoreQuarantinedLock(cleanup, path);
   }
@@ -501,7 +500,7 @@ function releaseStoreLock(lock) {
   if (!lockIsOwned(lock)) return false;
   const releasePath = `${lock.lockPath}.release-${process.pid}-${lock.token}`;
   try {
-    renameSync(lock.lockPath, releasePath);
+    renameWhenFree(lock.lockPath, releasePath);
   } catch {
     return false;
   }
