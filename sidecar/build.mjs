@@ -125,4 +125,10 @@ await buildMemoryEntry("agmux-consult-mcp.mjs", "dist/agmux-consult-mcp.bundle.m
   plugins: [consultVersionPlugin],
 });
 
+// agterm's single server: consult, project memory and the terminal's own tools.
+await buildMemoryEntry("agterm-mcp.mjs", "dist/agterm-mcp.bundle.mjs", {
+  target: "node22",
+  plugins: [consultVersionPlugin],
+});
+
 await import("./copy-cursor-runtime.mjs");
