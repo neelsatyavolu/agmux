@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { renameHints, repoEnv } from "./agterm-memory-tools.mjs";
-import { tail, waitForSession } from "./agterm-tabs.mjs";
+import { runRemote, tail, waitForSession } from "./agterm-tabs.mjs";
 
 const HERE = import.meta.dirname;
 
@@ -156,4 +158,25 @@ test("hints use agterm's tool names; saved text is untouched", () => {
 test("tail keeps the end at a line break", () => {
   assert.equal(tail("short"), "short");
   assert.match(tail("a\n".repeat(50) + "last", 20), /left out]\n(a\n)*last$/);
+});
+
+test("a WSL agent's commands go to Windows' agterm-remote with its Linux folder", async () => {
+  const started = [];
+  const spawnImpl = (command, args, options) => {
+    started.push({ command, args, options });
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    setImmediate(() => child.emit("close", 0));
+    return child;
+  };
+  const env = { AGTERM_REMOTE: "C:\\bin\\agterm-remote.exe", AGTERM_WSL: "Ubuntu", AGTERM_WSL_CWD: "/home/me/shop" };
+  await runRemote(["list"], { env, spawnImpl });
+  await runRemote(["run"], { env, cwd: "/home/me/api", spawnImpl });
+  await runRemote(["run"], { env: {}, cwd: "/Users/me/api", spawnImpl });
+  assert.deepEqual(started.map((s) => [s.command, s.options.cwd, s.options.env?.AGTERM_WSL_CWD]), [
+    [env.AGTERM_REMOTE, undefined, "/home/me/shop"],
+    [env.AGTERM_REMOTE, undefined, "/home/me/api"],
+    ["agterm-remote", "/Users/me/api", undefined],
+  ]);
 });

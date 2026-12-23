@@ -229,10 +229,15 @@ Returns the tab's id, which wait_for_session, read_tab, send_message, type_in_ta
   }
 }
 
-/** Runs `agterm-remote` with `args`; resolves {code, output}, both streams together. */
-export function runRemote(args, { cwd, signal, command = "agterm-remote", spawnImpl = spawn }) {
+/**
+ * Runs `agterm-remote` with `args`; resolves {code, output}, both streams together. For an agent in
+ * a WSL distro this is Windows' node.exe: AGTERM_REMOTE names the program, and its folder goes in
+ * AGTERM_WSL_CWD, since Windows can't start anything in a Linux path.
+ */
+export function runRemote(args, { cwd, signal, env = process.env, command = env.AGTERM_REMOTE || "agterm-remote", spawnImpl = spawn }) {
   return new Promise((resolve, reject) => {
-    const child = spawnImpl(command, args, { cwd, signal, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const place = env.AGTERM_WSL ? { env: { ...env, ...(cwd && { AGTERM_WSL_CWD: cwd }) } } : { cwd };
+    const child = spawnImpl(command, args, { ...place, signal, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let output = "";
     const add = (chunk) => {
       output += chunk;
