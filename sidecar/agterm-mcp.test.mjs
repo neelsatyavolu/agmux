@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -119,6 +119,17 @@ test("features the app lacks, and memory outside a repo, are left out", async (t
   const names = (await server.tools()).map((x) => x.name);
   assert.ok(names.includes("notify_user") && names.includes("list_team_sessions"));
   assert.ok(!names.some((n) => ["open_tab", "get_usage", "memory_add", "run_on_computer"].includes(n)));
+});
+
+test("run_on_computer without a folder uses the WSL tab's own", { skip: process.platform === "win32" }, async (t) => {
+  const app = await fakeApp(APP);
+  const remote = path.join(app.dir, "agterm-remote");
+  writeFileSync(remote, '#!/bin/sh\necho "in $AGTERM_WSL_CWD"\n', { mode: 0o755 });
+  const server = startServer({ AGTERM_TEAM_SOCK: app.socket, AGTERM_TAB_ID: "t", AGTERM_COMPUTERS: "1", AGTERM_REMOTE: remote, AGTERM_WSL: "Ubuntu", AGTERM_WSL_CWD: "/home/me/shop" });
+  t.after(() => { server.stop(); app.close(); });
+  await server.start();
+  assert.match((await server.call("run_on_computer", { command: "make" })).content[0].text, /in \/home\/me\/shop/);
+  assert.match((await server.call("run_on_computer", { command: "make", cwd: "/home/me/api" })).content[0].text, /in \/home\/me\/api/);
 });
 
 test("a WSL tab's repo gets its own store, and agent tools can be off", async (t) => {

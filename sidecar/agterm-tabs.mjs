@@ -291,7 +291,7 @@ On a Windows PC the command is PowerShell; on Windows PowerShell 5.1 "&&" doesn'
         ...(args.sync === false ? ["--no-sync"] : []), "--", args.command];
       const timeout = AbortSignal.timeout((args.timeout_seconds ?? 1_800) * 1000);
       try {
-        const work = run(words, { cwd: args.cwd ?? process.cwd(), signal: AbortSignal.any([extra.signal, shutdown.signal, timeout]) });
+        const work = run(words, { cwd: args.cwd, signal: AbortSignal.any([extra.signal, shutdown.signal, timeout]) });
         const { code, output } = await withProgress(extra, progressIntervalMs, (s) => `running on ${args.computer ?? "the other computer"} (${s}s)`, work);
         const text = tail(output);
         return { ...(code === 0 ? {} : { isError: true }), ...ok(`${text}\n\nexit status: ${code}`, { exit_status: code, output: text }) };
