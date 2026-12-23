@@ -324,7 +324,8 @@ function publishOwnedPath(path, token, onRenamedForReleaseForTest) {
     }
     return lock;
   } catch (error) {
-    if (!existsSync(path) && readLockOwner(targetPath)?.token === token) {
+    // Whoever holds the lock, this folder isn't it: left behind, contended saves pile them up.
+    if (readLockOwner(path)?.token !== token && readLockOwner(targetPath)?.token === token) {
       rmSync(targetPath, { recursive: true, force: true });
     }
     throw error;
