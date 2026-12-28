@@ -32,7 +32,7 @@ cc = "1"
 # `unstable` enables multi-webview (child Webview + add_child) for the side browser panel.
 # `devtools` stays on so authorized machines can open the inspector via the hardware-gated
 # toggle; the ungated Tauri hotkey is denied in capabilities/default.json.
-tauri = { version = "2.10", features = ["macos-private-api", "devtools", "unstable"] }
+tauri = { version = "2.11.1", features = ["macos-private-api", "devtools", "unstable"] }
 tauri-plugin-opener = "2.5"
 tauri-plugin-dialog = "2.6"
 tauri-plugin-updater = "2.10"

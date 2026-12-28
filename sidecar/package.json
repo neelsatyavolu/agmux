@@ -18,5 +18,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1"
   }
 }

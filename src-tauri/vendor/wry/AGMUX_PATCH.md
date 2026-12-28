@@ -1,6 +1,6 @@
-# agmux patch of wry 0.54.4
+# agmux patch of wry 0.55.1
 
-Vendored from crates.io `wry` 0.54.4 and wired via `[patch.crates-io]` in
+Vendored from crates.io `wry` 0.55.1 and wired via `[patch.crates-io]` in
 `src-tauri/Cargo.toml`.
 
 ## Why
