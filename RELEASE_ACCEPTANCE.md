@@ -15,6 +15,14 @@ Run on a disposable macOS user account/test Mac, with test projects and provider
 
 Record failures and platform/provider coverage explicitly. Do not check off unperformed steps. Service changes (support schema and private attachment bucket) must be deployed before distributing a desktop that depends on them.
 
+## v4.4.2 — 2026-12-27
+
+Candidate from master `5ef25261` plus the version bump: Tauri 2.10.3 → 2.11.6 and other dependency security updates, the vendored wry patch carried forward from 0.54.4 to 0.55.1, GPT-6.2 Astra and Sol in the pickers, agents reaching other computers through agterm, and plain MIT license. Claude Agent SDK stays on ^0.3.322 (0.3.358 was available; owner chose to proceed without upgrading). Machine: macOS 27.3, Apple Silicon. Previous public version: v4.4.1.
+
+Automated checks on `979d251e` (pass): `npx tsc --noEmit`; `npm test` — 7204 passed, 14 skipped; `cd sidecar && npm test` — 335 passed; `cd src-tauri && cargo test -p xanom` — 2542 passed, 27 ignored; analytics 38 and teams 449 passed; debug `tauri build` succeeded. Remote relay: 71 passed, 7 failed, identical on the code before the updates. `5ef25261` only removes an unused lockfile.
+
+Live checks: none. Drag-and-drop and typing on the new wry version, installed-app fresh-install, provider conversations, upgrade/recovery, support and Intel acceptance were not exercised. Do not represent these automated checks as installed-app acceptance.
+
 ## v4.4.1 — 2026-11-10
 
 Candidate from master `cf3925b8` plus the version bump: Claude Fable 5.2 pricing and downloaded model prices, Teams counting Claude workflow agents and Codex subagents of agmux sessions, Usage no longer counting subagents as sessions (migration 048), and Claude Agent SDK 0.3.319 → 0.3.322 (release notes 0.3.321–0.3.322 reviewed: fixes and parity only, no breaking signals). Machine: macOS 27.2, Apple Silicon. Previous public version: v4.4.0.

@@ -1,6 +1,6 @@
 # Release Notes
 
-User-facing delta since the **last public GitHub release** (currently v4.4.0). This is the source of truth for `/release` — not a session diary.
+User-facing delta since the **last public GitHub release** (currently v4.4.2). This is the source of truth for `/release` — not a session diary.
 
 **Audience (hard rule)**
 - Write for a **non-technical person who has never coded**. They only care what they **see or experience** in the app.
@@ -29,6 +29,15 @@ See `/release` (`.claude/commands/release.md`) for how this file is consumed and
 ### Improved
 
 ### Fixed
+
+## v4.4.2 — 2026-12-27
+
+### New
+- **GPT-6.2 Astra and GPT-6.2 Sol** — pick them in the model menu. They replace GPT-6 Astra and GPT-6.1 Sol, and their costs show in usage.
+- **Agents can reach your other computers** — with agterm installed, an agent can ask the agents running on your other computers.
+
+### Fixed
+- **Security updates** — agmux now uses newer versions of the components it is built with, which close known security problems.
 
 ## v4.4.1 — 2026-11-10
 
