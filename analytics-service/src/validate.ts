@@ -21,7 +21,7 @@ export const EVENT_NAMES_BY_APP: Record<App, Set<string>> = {
 export const AGTERM_AGENTS = new Set([
   "claude", "codex", "grok", "agl", "gemini", "agy", "cursor-agent", "opencode", "kimi", "aider",
   "amp", "qwen", "crush", "copilot", "droid", "kilo", "cline", "goose", "auggie", "qodo", "kiro",
-  "continue", "pi",
+  "continue", "pi", "omp",
 ]);
 
 /** agterm's AnalyticsFeature values (agterm Sources/AgTermCore/Analytics/AnalyticsEvent.swift). */
